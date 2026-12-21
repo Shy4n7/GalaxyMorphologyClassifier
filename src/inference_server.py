@@ -111,6 +111,8 @@ def build_densenet161() -> nn.Module:
 def _latest(prefix: str) -> str | None:
     """Return the most recently modified .pth matching models/best_v3_{prefix}_*.pth"""
     d = 'models'
+    if not os.path.isdir(d):
+        return None
     candidates = [
         f for f in os.listdir(d)
         if f.startswith(f'best_v3_{prefix}_') and f.endswith('.pth')
