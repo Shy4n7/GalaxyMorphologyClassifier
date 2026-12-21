@@ -9,7 +9,16 @@ import cv2
 from pytorch_grad_cam import GradCAM
 from pytorch_grad_cam.utils.image import show_cam_on_image
 from pytorch_grad_cam.utils.model_targets import ClassifierOutputTarget
-import torch.nn.functional as F
+
+
+IMAGENET_MEAN = np.array([0.485, 0.456, 0.406])
+IMAGENET_STD = np.array([0.229, 0.224, 0.225])
+
+
+def to_display_image(image_tensor):
+    """Undo ImageNet normalization and return an (H, W, 3) image in [0, 1]."""
+    image_np = image_tensor.squeeze(0).cpu().numpy().transpose(1, 2, 0)
+    return np.clip(image_np * IMAGENET_STD + IMAGENET_MEAN, 0, 1).astype(np.float32)
 
 
 def get_target_layer(model, model_name):
@@ -23,15 +32,9 @@ def get_target_layer(model, model_name):
     Returns:
         target_layer: Layer to compute gradients from
     """
-    if 'resnet' in model_name.lower():
-        # ResNet: use last convolutional layer
-        return [model.resnet.layer4[-1]]
-    elif 'densenet' in model_name.lower():
-        # DenseNet: use last dense block
-        return [model.densenet.features[-1]]
-    elif 'efficientnet' in model_name.lower():
-        # EfficientNet: use last convolutional layer
-        return [model.efficientnet.features[-1]]
+    if 'densenet' in model_name.lower():
+        # DenseNet: use the last dense block
+        return [model.features.denseblock4]
     else:
         # Default: try to find last conv layer
         for name, module in reversed(list(model.named_modules())):
@@ -71,16 +74,7 @@ def generate_gradcam(model, image_tensor, predicted_class, model_name='resnet'):
     # Get the CAM for the first image in batch
     grayscale_cam = grayscale_cam[0, :]
     
-    # Convert input tensor to numpy for visualization
-    # Denormalize if needed (assuming ImageNet normalization)
-    image_np = image_tensor.squeeze(0).cpu().numpy().transpose(1, 2, 0)
-    
-    # Normalize to [0, 1] if not already
-    if image_np.max() > 1.0:
-        image_np = image_np / 255.0
-    
-    # Ensure values are in [0, 1]
-    image_np = np.clip(image_np, 0, 1)
+    image_np = to_display_image(image_tensor)
     
     # Create visualization
     visualization = show_cam_on_image(image_np, grayscale_cam, use_rgb=True)
@@ -110,9 +104,7 @@ def generate_ensemble_gradcam(models, model_names, image_tensor, predicted_class
         except Exception as e:
             print(f"Warning: Could not generate Grad-CAM for {name}: {e}")
             # Return original image if Grad-CAM fails
-            image_np = image_tensor.squeeze(0).cpu().numpy().transpose(1, 2, 0)
-            image_np = np.clip(image_np, 0, 1)
-            visualizations[name] = (image_np * 255).astype(np.uint8)
+            visualizations[name] = (to_display_image(image_tensor) * 255).astype(np.uint8)
     
     return visualizations
 
@@ -130,9 +122,7 @@ def create_gradcam_grid(visualizations, original_image):
     """
     # Prepare original image
     if isinstance(original_image, torch.Tensor):
-        orig_np = original_image.squeeze(0).cpu().numpy().transpose(1, 2, 0)
-        orig_np = np.clip(orig_np, 0, 1)
-        orig_np = (orig_np * 255).astype(np.uint8)
+        orig_np = (to_display_image(original_image) * 255).astype(np.uint8)
     else:
         orig_np = original_image
     

@@ -1,172 +1,139 @@
-<img width="1774" height="887" alt="ChatGPT Image Aug 20, 2026, 02_46_31 PM" src="https://github.com/user-attachments/assets/8f07238f-e728-4e85-87bf-2568d832b303" />
-
-
+<img width="1774" height="887" alt="GalaxyClassifier banner" src="https://github.com/user-attachments/assets/8f07238f-e728-4e85-87bf-2568d832b303" />
 
 # GalaxyClassifier
 
-Deep learning ensemble for galaxy morphology classification on the Galaxy10 DECaLS dataset.
+**Sorts galaxy images into 10 shape classes with three PyTorch models, and shows which parts of the image each model used.**
 
-**87.92% macro-average test accuracy** (TTA) on 10 galaxy morphology classes.
+![One example image from each of the 10 classes](docs/classes.jpg)
 
----
+## Features
 
-## Architecture
+- **Three models vote** on every image: ConvNeXt-Tiny, ResNeXt-50 and DenseNet-161
+- **Test-time augmentation**: each model sees 8 flipped and rotated copies, and the results are averaged
+- **Grad-CAM heatmaps** that show where each model looked
+- **Web page and JSON API** served by one Flask app
+- **Training that fits in 4 GB of GPU memory**, using mixed precision and gradient accumulation
 
-3-model weighted soft-voting ensemble trained with PyTorch:
+## Results
 
-| Model | Params | Test Accuracy (TTA) |
-|-------|--------|---------------------|
-| ConvNeXt-Tiny | 28M | 87.97% |
+Accuracy on a held-out 15% test set from Galaxy10 DECaLS, with 8-view test-time augmentation:
+
+| Model | Parameters | Test accuracy |
+|---|---|---|
+| **ConvNeXt-Tiny** | 28M | **87.97%** |
 | ResNeXt-50 (32x4d) | 23M | 86.40% |
 | DenseNet-161 | 27M | 86.28% |
 
-Each model trained independently with:
-- 224x224 input, ImageNet pretrained weights
-- WeightedRandomSampler for class imbalance
-- CosineAnnealingWarmRestarts (T0=20, T_mult=2)
-- Progressive stem unfreezing at epoch 20
-- Mixed precision (AMP) + gradient accumulation (effective batch 64)
-- 8-view Test-Time Augmentation (flips + rotations)
+The three models combined were not scored, so there is no accuracy figure for the full ensemble.
 
----
+### Accuracy per class
 
-## System Architecture
+| Class | Test accuracy |
+|---|---|
+| Edge-on without bulge | 96.7% |
+| Round smooth | 95.7% |
+| Edge-on with bulge | 95.4% |
+| Cigar-shaped smooth | 94.0% |
+| Merging | 93.2% |
+| In-between round smooth | 91.8% |
+| Unbarred tight spiral | 87.2% |
+| Barred spiral | 84.4% |
+| Unbarred loose spiral | 75.4% |
+| Disturbed | 65.4% |
+| **Average of the 10 classes** | **87.92%** |
+
+Disturbed galaxies are the hardest class.
+
+![ResNeXt-50 training curves](plots/training_v3_resnext50_224_20260410_161557.png)
+
+## How it works
 
 ```mermaid
-graph LR
-    subgraph Input
-        A[Galaxy Image from User]
-    end
-
-    subgraph Preparation
-        B[Resize and Normalize Image]
-        C[Create 8 Flipped and Rotated Copies]
-    end
-
-    subgraph Three Trained Models
-        D[Model 1 - ConvNeXt]
-        E[Model 2 - ResNeXt]
-        F[Model 3 - DenseNet]
-    end
-
-    subgraph Combining Results
-        G[Merge All Predictions with Weighted Voting]
-        H[Pick the Galaxy Type with Highest Confidence]
-    end
-
-    A --> B
-    B --> C
-    C --> D
-    C --> E
-    C --> F
-    D --> G
+flowchart LR
+    A[Galaxy image] --> B[Resize to 224 x 224 and normalize]
+    B --> C[8 flips and rotations]
+    C --> D[ConvNeXt-Tiny]
+    C --> E[ResNeXt-50]
+    C --> F[DenseNet-161]
+    D --> G[Weighted average of probabilities]
     E --> G
     F --> G
-    G --> H
+    G --> H[Predicted class]
 ```
 
-### How It Works
+Each model starts from ImageNet weights and is trained separately with:
 
-| Step | What Happens |
-|------|--------------|
-| 1 | You upload a photo of a galaxy |
-| 2 | The image is resized and its colors are adjusted so all three models can read it consistently |
-| 3 | Eight slightly different versions of the image are created using flips and rotations, giving each model more angles to consider |
-| 4 | All three models independently look at every version of the image and guess what kind of galaxy it is |
-| 5 | The three sets of guesses are combined — models that have historically been more accurate get a bigger say in the final decision |
-| 6 | The galaxy type with the highest combined confidence score is returned as the final answer |
+- weighted sampling, so rare classes appear as often as common ones
+- a cosine learning rate with warm restarts
+- the first layers frozen until epoch 20
+- mixed precision and an effective batch size of 64
 
----
+**Data:** [Galaxy10 DECaLS](https://astronn.readthedocs.io/en/latest/galaxy10.html), 17,736 images in 10 classes, split into 70% training, 15% validation and 15% test.
 
-## Dataset
+## Tech stack
 
-[Galaxy10 DECaLS](https://astronn.readthedocs.io/en/latest/galaxy10.html) — 17,736 images, resized to 224x224, 10 classes:
+Python, PyTorch, torchvision, Flask, pytorch-grad-cam, scikit-learn, pytest
 
-| Class | Test Acc (TTA) |
-|-------|----------------|
-| Disturbed Galaxies | 65.4% |
-| Merging Galaxies | 93.2% |
-| Round Smooth Galaxies | 95.7% |
-| In-between Round Smooth Galaxies | 91.8% |
-| Cigar Shaped Smooth Galaxies | 94.0% |
-| Barred Spiral Galaxies | 84.4% |
-| Unbarred Tight Spiral Galaxies | 87.2% |
-| Unbarred Loose Spiral Galaxies | 75.4% |
-| Edge-on Galaxies without Bulge | 96.7% |
-| Edge-on Galaxies with Bulge | 95.4% |
+## How to run
 
----
+**The trained weights are not in this repository.** Without them the server starts, but it cannot classify images. Train at least one model first.
 
-## Setup
+### 1. Install
 
 ```bash
+git clone https://github.com/Shy4n7/GalaxyMorphologyClassifier.git
+cd GalaxyMorphologyClassifier
 pip install -r requirements.txt
 ```
 
-Download `Galaxy10_DECals.h5` from [AstroNN](https://astronn.readthedocs.io/en/latest/galaxy10.html) and place it in `data/`.
+### 2. Train
 
----
-
-## Training
+Download `Galaxy10_DECals.h5` from [astroNN](https://astronn.readthedocs.io/en/latest/galaxy10.html) into `data/`, then run:
 
 ```bash
-# Train a model  (convnext | resnext50 | densenet161)
 python src/train_optimized_v3.py --model convnext --size 224 --epochs 80
-
-# Resume from checkpoint
-python src/train_optimized_v3.py --model convnext --resume models/checkpoint_v3_convnext_*.pth
+python src/train_optimized_v3.py --model resnext50 --size 224 --epochs 80
+python src/train_optimized_v3.py --model densenet161 --size 224 --epochs 80
 ```
 
-Weights save to `models/best_v3_{model}_{size}_{timestamp}.pth`.
+The best weights are saved to `models/`. I trained on an RTX 3050 laptop GPU with 4 GB of memory; each model used about 1.2 GB.
 
----
+### 3. Start the server
 
-## Running
-
-**API server** (port 8080):
 ```bash
 python src/inference_server.py
 ```
 
-Loads all 3 ensemble models automatically from `models/`.
+Open `http://localhost:8080/classifier`. The server uses whichever of the three models it finds.
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/api/predict` | POST | Classify uploaded image (multipart `image`) |
-| `/api/gradcam` | POST | Grad-CAM visualization |
-| `/api/health` | GET | Model load status |
-| `/api/gpu-stats` | GET | GPU memory usage |
+| Endpoint | Method | What it does |
+|---|---|---|
+| `/api/predict` | POST | Classifies an uploaded image (form field `image`) |
+| `/api/gradcam` | POST | Returns Grad-CAM heatmaps |
+| `/api/health` | GET | Lists the loaded models |
+| `/api/gpu-stats` | GET | Shows GPU memory use |
 
-**Web UI** (port 3000):
+### Run the tests
+
 ```bash
-cd frontend && npm install && npm run dev
+pytest
 ```
 
-Open `http://localhost:3000`.
+The first run downloads ImageNet weights.
 
----
+## Limitations
 
-## Project Structure
+- The ensemble's own accuracy has not been measured.
+- The weights are not published, so the results cannot be checked without training.
+- Uploading a file that is not an image returns a server error (500).
 
-```
-src/
-  inference_server.py     # Flask inference server (port 8080)
-  train_optimized_v3.py   # Training (all 3 models)
-  load_data.py            # HDF5 loading, uint8 RAM caching
-frontend/
-  App.tsx                 # React classifier UI (port 3000)
-  components/             # ModelCard, EnsembleFeed
-models/
-  best_v3_convnext_224_*.pth
-  best_v3_resnext50_224_*.pth
-  best_v3_densenet161_224_*.pth
-tests/
-  test_api.py
-  test_classifier.py
-```
+## What I learned
 
----
+- Class balance matters. Overall accuracy hides that disturbed galaxies are only right about two times in three.
+- A small GPU is enough if you use mixed precision and build up gradients over several small batches.
+- Each model type needs a different layer for Grad-CAM, and the image must be un-normalized before the heatmap is drawn on it.
+- An ensemble needs its own test score. The scores of its members do not tell you how it performs.
 
-## Hardware
+## License
 
-Trained on RTX 3050 Laptop GPU (4GB VRAM). Peak VRAM ~1.2GB per model at batch=16.
+[MIT](LICENSE)
